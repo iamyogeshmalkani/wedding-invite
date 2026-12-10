@@ -1,21 +1,25 @@
-# Aarav and Meera: an Indian wedding journey in scroll
+# Aarav and Meera: an invitation box that opens as you scroll
 
-A mobile-first wedding invitation built with plain HTML, CSS and ES modules and
-[three.js](https://threejs.org/). There is no build step and no external 3D
-models or images: every scene is drawn in code.
+A mobile-first wedding e-invitation built with plain HTML, CSS and ES modules
+and [three.js](https://threejs.org/). There is no build step, no stock photos
+and no video. It is a calm product shot of one physical object: a velvet
+invitation box with gold foil, a wax seal and a set of printed cards inside.
 
-You scroll through the wedding. A single camera travels along one continuous
-path, the light moves from morning to night, and each ceremony arrives as a
-printed card.
+Live: https://iamyogeshmalkani.github.io/wedding-invite/
 
-| Chapter | Time of day | What the camera sees |
-|---------|-------------|----------------------|
-| Invitation | Morning | A haveli gateway with a marigold toran. The doors open as you scroll. |
-| Haldi | Late morning | The aangan courtyard, brass pots of turmeric, strings of marigold. |
-| Mehendi | Afternoon | A neem lawn with low cushions, henna cones and a mandala that draws itself. |
-| Sangeet | Dusk | Rang Mahal: a stage, a dholak, hanging lanterns, a lit dance floor. |
-| Shaadi | Night | The mandap and the sacred fire. The roof dissolves, the camera looks down on seven dotted rings, and the couple walk the pheras as you scroll. |
-| Reception | Night | A terrace under strung lights, then the full schedule, countdown and venue. |
+## The scroll, stage by stage
+
+| Scroll | What happens |
+|--------|--------------|
+| Closed | A maroon velvet box on linen, a foil Ganesh in a jharokha arch, a wax seal and a tassel. |
+| Opening | The seal cracks, the lid lifts and slides aside, and the tissue folds back. |
+| Card 1 | The invitation card rises and settles: invocation, shloka, blessings, hosts, the couple with their parents, muhurat, venue and the welcome line. It has a laser-cut jaali edge. |
+| Cards 2 to 6 | Haldi, Mehendi, Sangeet, Shaadi and Reception rise in turn. The previous card slides to a growing pile. Each has its own line-art vignette in a jharokha arch. |
+| Last card | The countdown, the map link and "Add to calendar" appear under the card. |
+| Back up | Scrolling back reverses everything: cards return to the box, the lid comes back, the seal reappears. |
+
+Everything is a pure function of one number, so the sequence plays in reverse
+without any extra code.
 
 ## Run locally
 
@@ -24,16 +28,16 @@ ES modules and import maps need HTTP, so `file://` will not work.
 ```bash
 cd wedding-invite
 python3 -m http.server 8080      # then open http://localhost:8080
-# or: npx serve .
 ```
 
-The first load needs a network: three.js comes from unpkg, GSAP and
-ScrollTrigger from cdnjs, and the fonts from Google Fonts.
+The first load needs a network: three.js comes from unpkg and the fonts from
+Google Fonts.
 
 | URL parameter | Effect |
 |---------------|--------|
-| `?guest=Priya%20Sharma` | Adds a "Dear Priya Sharma," line to the invitation card. Inserted with `textContent`. |
+| `?guest=Priya%20Sharma` | Adds "Dear Priya Sharma," at the top of the invitation card. Inserted as text, never HTML. |
 | `?quality=low\|mid\|high` | Forces a performance tier, for testing. |
+| `?debug=1` | Keeps the drawing buffer and hides the hidden text. `&t=1.7` freezes the timeline at that point. In the console, `__invite.setT(n)` and `__invite.sheet([t, ...], w, h)` jump or render several points at once. |
 
 ## Edit your content: only `js/config.js`
 
@@ -41,112 +45,87 @@ Look for `>>> EDIT <<<`.
 
 | Setting | What it does |
 |---------|--------------|
-| `meta.title`, `meta.description` | Page title and description (also update the static tags in `index.html`, see below). |
-| `locale` | Date and time formatting (`en-IN`, `en-GB`, `hi`...). |
-| `couple.first`, `second`, `monogram`, `families` | Names on the doors and card, the loader and top bar, and the families named in the invitation line and footer. |
-| `wedding.date`, `wedding.utcOffset` | Countdown target and `.ics` times. Keep the two consistent. |
-| `venue` | Name, city, address and map link for the venue card. |
-| `story.intro` | The blessing line, the Devanagari title, the invitation sentence, the closing line, the scroll hint and the invitation card `palette`. |
-| `story.finale` | Titles for the schedule and countdown cards. |
-| `events[]` | One entry per ceremony: `id`, `name`, `localName`, `localLang`, `date`, `time`, `endTime`, `venue`, `address`, `mapUrl`, `dressCode`, `blurb`, `palette`. |
-| `events[].palette` | `{ paper, ink, accent, rule, frame }`. `paper` is the card colour, `ink` the text, `accent` the headings and button, `rule` the inner hairline, corner flourishes and motif (the "foil"), `frame` the thick outer border (defaults to `rule`). |
-| `music.url` | Leave `''` to hide the music button. Use a file you are licensed to use. |
-| `hashtag` | Shown in the footer. |
-| `palette` | Base colours for the top bar, loader and toast. |
-| `ui.*` | Every UI label, so the page can be translated. |
+| `meta`, `locale` | Page title and description (also edit the static tags in `index.html`), and the date format. |
+| `couple.first`, `second`, `monogram`, `families` | Names, the monogram on the lid and loader, and the footer. |
+| `couple.groom`, `couple.bride` | `grandparents` (blessings line), `parents` (hosts, and the "son of" line) and `relation` ("son of", "daughter of", or any wording). |
+| `wedding.date`, `wedding.utcOffset` | The countdown target, the muhurat line on the invitation card, and the `.ics` times. |
+| `venue` | Name, city, address and map link, printed on the invitation card. |
+| `box.color` | `maroon`, `ivory` or `emerald`. Edit `boxPresets` at the bottom of the file to change velvet, foil, lining, wax or linen colours. |
+| `story.intro` | `invocation`, the two-line `shloka`, `title` (the lid and screen readers), `blessingsLabel`, `hostsLine`, `welcome` (the "Swagatotsuk" line and its names), `compliments` (optional "Best compliments from"), and the card `palette`. Leave a `names` list empty to hide that line. |
+| `story.finale` | Countdown heading and a screen-reader title. |
+| `events[]` | One card each: `id`, `name`, `localName`, `date`, `time`, `endTime`, `venue`, `address`, `mapUrl`, `dressCode`, `blurb`, `palette`, and an optional `vignette` (`haldi`, `mehendi`, `sangeet`, `shaadi`, `reception`). `blurb` is read by screen readers and shown in the no-WebGL view, not printed on the card. Add, remove or reorder freely; the last one is the closing card. |
+| `events[].palette` | `{ paper, ink, accent, rule, frame }`: card stock, body text, names and dates, the gold foil, and the frame. |
+| `music.url` | Leave `''` to hide the music button. |
+| `ui.*` | Every label, for translation. |
 
-The scene modules (`haldi`, `mehendi`, `sangeet`, `shaadi`, `reception`) and the
-camera path are tied to the five ceremony ids above. You can change any text,
-date, venue and colour freely. Adding a sixth ceremony needs a new scene module.
+The RSVP form and the share button were removed on purpose and are not part of
+this version.
 
-Link-preview crawlers do not run JavaScript, so also edit the static `<title>`,
-`description`, `og:*` and `twitter:*` tags in `index.html` and set a real
-`og:url` and `og:image`.
+## How the cards are made
 
-Add to Calendar is a single understated text link at the end of the venue card.
-It downloads one `.ics` file containing every ceremony. Each ceremony card and the
-venue card also carry an "Open map" link built from `mapUrl`.
+Every card face is painted in code onto two canvases of the same size.
+
+1. A colour canvas: paper, a fine grain, matte ink and the foil colour.
+2. A mask canvas: white wherever there is foil.
+
+`js/gl/paper.js` turns the pair into a colour map, a combined roughness and
+metalness map, and a normal map (a blurred mask gives the foil its raised edge,
+plus paper grain that is damped on foil). The foil is therefore really metallic
+and catches the moving environment light. The main card also gets an alpha map
+for its jaali (lattice) edge.
+
+The artwork is drawn from code too:
+
+* `js/ornaments.js` builds the line art as SVG symbols: a cusped jharokha arch,
+  one scene per ceremony (turmeric bowl and marigold garland, henna hands and
+  cone, dholak with sticks and bells, mandap with fire and kalash, lantern with
+  lotus and peacocks), a Ganesh halo and a mandala corner.
+* `js/gl/art.js` rasterises those symbols with `loadSymbol`, stacks the text
+  with a small layout engine (a column of centred items, scaled to fit), and
+  draws the multi-line border with a running vine between the rules.
+* Texture width scales with the device tier: 2048, 1536 or 1024 pixels.
+* Fonts (Rozha One, EB Garamond, Mukta) are loaded, including the Devanagari
+  subsets, before anything is painted.
+
+Research behind the card conventions is in `docs/card-research.md`.
 
 ## How it is organised
 
 ```
-index.html            semantic sections, import map, inline SVG symbols (motifs, corners, divider)
-css/styles.css        card system, layouts, reduced-motion and no-WebGL styles
+index.html            page shell, import map, small icon symbols
+css/styles.css        page chrome (loader, top bar, dock) and the no-WebGL cards
 js/config.js          ALL editable content
-js/main.js            bootstrap, performance tiers, renderer, loop, scroll to camera
-js/cameraPath.js      CatmullRom path, per-station holds, aspect-aware framing
-js/ui.js              builds the cards from config, countdown, .ics, guest name, music, loader
+js/content.js         turns config into card data for the canvases and the HTML
+js/ornaments.js       line-art symbols (arch, vignettes, halo, corner)
+js/main.js            boot, performance tiers, scroll to timeline, fallback
+js/ui.js              loader, top bar, countdown, .ics, music, hidden HTML cards
+js/input.js           pointer and device-tilt input
 js/format.js          locale-aware date and time helpers
-js/scenes/            common.js (shared helpers), world.js (sky, ground, light)
-                      haldi.js, mehendi.js, sangeet.js, shaadi.js, reception.js
+js/gl/choreo.js       the timeline: one number in, every pose out
+js/gl/stage.js        renderer, environment, lights, linen backdrop
+js/gl/box.js          base, lid, seal, tassel, tissue
+js/gl/cards.js        card meshes and their poses
+js/gl/art.js          card, lid and jaali painting
+js/gl/paper.js        colour, roughness, metalness and normal maps
+js/gl/scene.js        builds the scene and frames the camera
 ```
 
-* **Scroll is always native.** Each chapter is a tall block with a sticky stage.
-  Scroll progress is mapped to a position on the camera path with a hold at each
-  ceremony, so the text is readable while the camera dwells and the world moves
-  in between.
-* **Responsive.** `main.js` chooses a `sheet` layout (portrait: the card is a
-  bottom sheet) or a `side` layout (landscape and desktop: the card sits on the
-  left) from the real canvas aspect ratio. The camera widens its field of view in
-  portrait and backs off until each scene fits the part of the screen the card
-  does not cover. Type uses `clamp()`, heights use `svh` with a `vh` fallback, and
-  safe-area insets are respected. Tap targets are at least 44px.
-* **Performance.** Three tiers set the particle density, antialiasing and a
-  device-pixel-ratio cap (1.5 on mobile). The resolution drops automatically if
-  the frame rate stays low, and the render loop pauses while the tab is hidden.
-* **Fallbacks.** With no WebGL, or if the CDN fails, the cards stack on a flat
-  backdrop and the full content stays usable. With `prefers-reduced-motion`
-  the card entrance, drift and smoothing are turned off.
+* **Rendering.** ACES tone mapping, a PMREM room environment, physical
+  materials, a key spotlight with soft shadows on mid and high tiers.
+* **Mobile.** The camera framing is computed from the aspect ratio, the map and
+  calendar buttons are real HTML at least 44px tall, safe-area insets are
+  respected and nothing overflows at 320px.
+* **Fallbacks.** With no WebGL, or if the CDN fails, the same cards appear as
+  stacked HTML. Screen readers always get the cards as text. With
+  `prefers-reduced-motion` the hover, the light sweep and the tilt are off.
+* **Performance.** Three tiers (`?quality=`), a device-pixel-ratio cap, an
+  automatic drop in resolution if the frame rate stays low, and the loop pauses
+  while the tab is hidden.
 
-## Design notes
+## Known limits
 
-**Type.** Three faces, each with a job.
-
-* **Rozha One** is the display face. It is a high-contrast, wedge-serif face that
-  covers both Latin and Devanagari, so "haldi" and "हल्दी" are set in the same
-  voice rather than a Latin face next to a fallback script. It carries the
-  Devanagari ceremony name, the couple's names and the card titles.
-* **Cormorant Garamond** (italic and semibold) is the quiet counterpart: the
-  English ceremony name in italic, and the date. Its small x-height and long
-  strokes read like engraved wedding stationery, and the contrast with Rozha's
-  weight keeps the hierarchy clear without more sizes or colours.
-* **Mukta** is the body face. It is a humanist sans designed with Devanagari, so
-  Hindi and English body text share proportions. It stays legible at 15px on a
-  dark card.
-
-Time and venue use `font-variant-caps: all-small-caps`, not uppercase with wide
-tracking, so they read as printed small capitals.
-
-**The printed card.** Every ceremony card and the finale cards are built the same
-way from CSS and inline SVG:
-
-* A thick outer border over a very low-contrast diagonal hatch, an inner hairline
-  with a gap, and paisley and buta corner flourishes in all four corners.
-* An ogee arch (a jharokha shape) around the heading, drawn as stretched SVG with
-  non-scaling strokes so it keeps a constant line weight at any width.
-* One small foil motif above the heading, in a single colour: Ganesh silhouette
-  (invitation), marigold (haldi), buta (mehendi), dholak (sangeet), mandap with
-  flame (shaadi), diya (reception), kalash (schedule). Dividers use a line with a
-  centre bindi.
-* Flat metallic gold with deep jewel paper: turmeric for haldi, henna green for
-  mehendi, deep magenta for sangeet, sindoor maroon for shaadi, midnight for the
-  reception. The invitation and schedule cards are ivory with a vermilion frame.
-  Text and accent contrast is at least 4.5:1 on every card.
-* No glow, bloom, gradient text or glass. The entrance is a short slide up with a
-  slight 3D tilt (`perspective` and `rotateX`), and it is disabled for
-  `prefers-reduced-motion`.
-* On small screens the ornaments shrink but the corners stay. If a card is taller
-  than its sheet it scrolls inside, so nothing is cut off.
-
-## Deploy
-
-It is a static folder: upload it as is. All paths are relative, so project
-sub-paths such as GitHub Pages (`/user/repo/`) work.
-
-* **GitHub Pages**: push to a repo, then Settings, Pages, deploy from the
-  `main` branch root.
-* **Netlify**: drag the folder onto <https://app.netlify.com/drop>.
-* **Vercel**: `npx vercel --prod` in the folder, framework preset "Other", no
-  build command, output directory `.`.
-
-Personalised links: share `https://your-site/?guest=Name` for each guest.
+* The card does not flip to show a back side.
+* On a phone held sideways the cards are small, because they are fitted to the
+  screen height.
+* The printed card text is not selectable; the same text is available to
+  screen readers in the page.

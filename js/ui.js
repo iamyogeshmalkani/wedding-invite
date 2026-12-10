@@ -1,253 +1,135 @@
 /**
- * DOM layer: fills the page from config, builds the ceremony cards and the
- * schedule, drives which card is showing (GSAP ScrollTrigger, with an
- * IntersectionObserver fallback), countdown, .ics download, guest greeting,
- * music toggle, loader.
+ * DOM layer: the loader, the small chapter indicator, the dock with the map
+ * link, countdown and calendar file, the music toggle, and the printed cards
+ * as real HTML (visually hidden next to the 3D box so screen readers get the
+ * content; shown as a stack when WebGL is unavailable).
  *
- * Security note: every piece of config / URL-provided text is inserted with
- * textContent (or setAttribute for known-safe attributes), never innerHTML.
+ * Every piece of config or URL-provided text goes in with textContent.
  */
-import {
-  formatDateLong, formatDateShort, formatTimeRange, parseYMD, parseHM,
-} from './format.js';
+import { parseYMD, parseHM } from './format.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
-const get = (obj, path) => path.split('.').reduce((o, k) => (o == null ? o : o[k]), obj);
 const fill = (str, vars) => String(str).replace(/\{(\w+)\}/g, (_, k) => (vars[k] ?? ''));
+const get = (obj, path) => path.split('.').reduce((o, k) => (o == null ? o : o[k]), obj);
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-/** The journey runs in this order; a ceremony missing from config is skipped. */
-const CEREMONIES = ['haldi', 'mehendi', 'sangeet', 'shaadi'];
-/** Chapters that need a longer scroll: [section length in screens, camera hold in screens]. */
-const LENGTHS = { intro: [2.4, 0.35], haldi: [1.5, 0], mehendi: [2.2, 0.45], sangeet: [1.5, 0], shaadi: [4.0, 1.1] };
-
-const HEX = /^#[0-9a-f]{3,8}$/i;
-const safeHex = (v, fallback) => (HEX.test(String(v || '')) ? v : fallback);
-/** Only allow http(s) links from config into href attributes. */
-const safeUrl = (u) => (/^https?:\/\//i.test(String(u || '')) ? String(u) : '#');
-
-/** Tiny element factory (children are text nodes or elements; never HTML strings). */
 function el(tag, props = {}, ...kids) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
     if (v == null || v === false) continue;
     if (k === 'class') n.className = v;
     else if (k === 'text') n.textContent = v;
-    else if (k === 'style') n.setAttribute('style', v);
     else n.setAttribute(k, v === true ? '' : v);
   }
-  for (const kid of kids.flat()) {
-    if (kid == null || kid === false) continue;
-    n.append(kid);
-  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) n.append(kid);
   return n;
 }
-function svgUse(id, cls, w, h) {
+function svgUse(id, cls, viewBox) {
   const s = document.createElementNS(SVG_NS, 'svg');
   s.setAttribute('class', cls);
+  s.setAttribute('viewBox', viewBox);
   s.setAttribute('aria-hidden', 'true');
   s.setAttribute('focusable', 'false');
-  if (w) { s.setAttribute('width', w); s.setAttribute('height', h || w); }
   const u = document.createElementNS(SVG_NS, 'use');
   u.setAttribute('href', `#${id}`);
   s.append(u);
   return s;
 }
-const iconSvg = (id) => { const s = svgUse(id, 'icon', 18, 18); s.setAttribute('viewBox', '0 0 24 24'); return s; };
-const motifSvg = (id) => { const s = svgUse(id, 'motif'); s.setAttribute('viewBox', '0 0 48 48'); return s; };
-const dividerSvg = () => { const s = svgUse('divider', 'divider'); s.setAttribute('viewBox', '0 0 160 12'); return s; };
+const iconPin = () => { const s = svgUse('i-pin', 'icon', '0 0 24 24'); s.setAttribute('width', '18'); s.setAttribute('height', '18'); return s; };
 
-/** A pointed (ogee) arch drawn as two nested outlines; it stretches to whatever it frames. */
-const ARCH_PATH = 'M1 100V40C1 24 28 16 50 1C72 16 99 24 99 40V100Z';
-function archLines() {
-  return [0, 1].map((i) => {
-    const s = document.createElementNS(SVG_NS, 'svg');
-    s.setAttribute('class', `arch__line arch__line--${i}`);
-    s.setAttribute('viewBox', '0 0 100 100');
-    s.setAttribute('preserveAspectRatio', 'none');
-    s.setAttribute('aria-hidden', 'true');
-    s.setAttribute('focusable', 'false');
-    const p = document.createElementNS(SVG_NS, 'path');
-    p.setAttribute('d', ARCH_PATH);
-    s.append(p);
-    return s;
-  });
-}
-/** One foil motif per chapter, drawn in the card's rule colour. */
-const MOTIFS = { intro: 'm-ganesh', haldi: 'm-marigold', mehendi: 'm-buta', sangeet: 'm-dholak', shaadi: 'm-mandap', reception: 'm-diya' };
-
-export function initUI(config) {
+export function initUI(config, cards) {
   const root = document.documentElement;
   const L = config.ui;
+  const loc = config.locale;
   const [fa, fb] = config.couple.families || ['', ''];
   const coupleNames = `${config.couple.first} & ${config.couple.second}`;
-  const startedAt = performance.now();
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const loc = config.locale;
+  const startedAt = performance.now();
+  const n = cards.length;
 
-  // ------------------------------------------------------------ theme from config palette
+  // ---- page chrome from config
   const cssVars = { ivory: '--ivory', ink: '--ink', vermilion: '--vermilion', gold: '--gold', night: '--night' };
-  for (const [k, v] of Object.entries(cssVars)) if (HEX.test(config.palette[k] || '')) root.style.setProperty(v, config.palette[k]);
-
+  for (const [k, v] of Object.entries(cssVars)) if (/^#[0-9a-f]{3,8}$/i.test(config.palette[k] || '')) root.style.setProperty(v, config.palette[k]);
   root.lang = (loc || 'en').split('-')[0];
   document.title = config.meta.title;
-  const desc = $('meta[name="description"]');
-  if (desc) desc.setAttribute('content', config.meta.description);
-
-  // ------------------------------------------------------------ static labels
-  $$('[data-ui]').forEach((n) => { const v = get(L, n.dataset.ui); if (typeof v === 'string') n.textContent = v; });
-  $('#brandLink').setAttribute('aria-label', L.backToTop);
-  $('#brandMark').textContent = config.couple.monogram;
+  $('meta[name="description"]')?.setAttribute('content', config.meta.description);
+  $$('[data-ui]').forEach((node) => { const v = get(L, node.dataset.ui); if (typeof v === 'string') node.textContent = v; });
   $('#loaderMark').textContent = config.couple.monogram;
-  $('#nameFirst').textContent = config.couple.first;
-  $('#nameSecond').textContent = config.couple.second;
+  $('#hint').textContent = L.scrollHint;
+  $('#musicBtn').setAttribute('aria-label', L.musicPlay);
+  $('#tiltBtn').setAttribute('aria-label', L.tilt);
+  $('#cdTitle').textContent = config.story.finale.countdownTitle || '';
+  $('#countdown').setAttribute('aria-label', L.countdownLabel);
+  $('#finaleTitle').textContent = config.story.finale.title || '';
+  const footer = $('#footnote');
+  footer.textContent = fill(L.footer, { a: fa, b: fb });
   $('#hashtag').textContent = config.hashtag || '';
   $('#hashtag').hidden = !config.hashtag;
-  $('#footnote').textContent = fill(L.footer, { a: fa, b: fb });
-  $('#musicBtn').setAttribute('aria-label', L.musicPlay);
 
-  // ------------------------------------------------------------ the doors (intro)
-  const paletteStyle = (src) => {
-    const p = src.palette || {};
-    const rule = safeHex(p.rule, '#9a7418');
-    return `--paper:${safeHex(p.paper, '#f6ecd6')};--ink-c:${safeHex(p.ink, '#2a1810')};--accent:${safeHex(p.accent, '#b3261e')};--rule:${rule};--frame:${safeHex(p.frame, rule)}`;
+  // ---- the printed cards as HTML
+  const style = (p) => `--paper:${p.paper};--ink-c:${p.ink};--accent:${p.accent};--rule:${p.rule};--frame:${p.frame}`;
+  const printed = $('#printed');
+  const stack = (ids, cls, viewBox) => {
+    const s = svgUse(ids[0], cls, viewBox);
+    ids.slice(1).forEach((id) => { const u = document.createElementNS(SVG_NS, 'use'); u.setAttribute('href', `#${id}`); s.append(u); });
+    return s;
   };
-  const S = config.story;
-  const bl = $('#blessing');
-  bl.textContent = S.intro.blessing || '';
-  bl.hidden = !S.intro.blessing;
-  const sub = $('#introSub');
-  sub.textContent = S.intro.title || '';
-  sub.hidden = !S.intro.title;
-  if (S.intro.titleLang) sub.lang = S.intro.titleLang;
-  $('#inviteLine').textContent = fill(S.intro.invitation, { families: fill(L.families, { a: fa, b: fb }) });
-  $('#closingLine').textContent = S.intro.closing || '';
-  $('#scrollHint').textContent = S.intro.hint || '';
-  $('.intro-card').setAttribute('style', paletteStyle(S.intro));
-  $('#introArch').prepend(...archLines(), motifSvg(MOTIFS.intro));
-
-  const dates = config.events.map((e) => parseYMD(e.date)).filter(Boolean).map((d) => Date.UTC(d.y, d.m - 1, d.d)).sort((a, b) => a - b);
-  let range = '';
-  if (dates.length) {
-    try {
-      range = new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).formatRange(dates[0], dates[dates.length - 1]);
-    } catch { range = formatDateLong(config.wedding.date, loc); }
-  }
-  $('#introDate').textContent = [range, config.venue.city].filter(Boolean).join(', ');
-
-  // ------------------------------------------------------------ ceremony cards
-  const eventById = new Map(config.events.map((e) => [e.id, e]));
-  let pheraDots = [];
-  let pheraText = null;
-
-  const sr = (text) => el('span', { class: 'sr-only', text: `${text}: ` });
-
-  function ceremonyCard(ev, idBase) {
-    const title = el('h2', { class: 'ceremony__name', id: `${idBase}-title` },
-      ev.localName ? el('span', { class: 'ceremony__local', lang: ev.localLang || 'hi', text: ev.localName }) : null,
-      el('span', { class: 'ceremony__latin', text: ev.name }),
-    );
-    const arch = el('header', { class: 'arch' }, ...archLines(), MOTIFS[ev.id] ? motifSvg(MOTIFS[ev.id]) : null, title);
-    let pheras = null;
-    if (ev.id === 'shaadi') {
-      pheraDots = Array.from({ length: 7 }, () => el('i'));
-      pheraText = el('span', { class: 'pheras__text' });
-      pheras = el('div', { class: 'pheras', role: 'img', 'aria-label': `${L.pheras}: 7` }, el('span', { class: 'pheras__dots', 'aria-hidden': 'true' }, pheraDots), pheraText);
+  const who = (p, ...kids) => el('div', { class: 'print__person' },
+    el('p', { class: 'print__names', text: p.name }), el('p', { class: 'print__lede', text: `${p.relation} ${p.parents}` }), ...kids);
+  cards.forEach((c, i) => {
+    let body;
+    if (c.kind === 'intro') {
+      body = [
+        c.greeting ? el('p', { class: 'print__greeting', text: c.greeting }) : null,
+        c.invocation ? el('p', { class: 'print__blessing', lang: 'hi', text: c.invocation }) : null,
+        stack(['v-ganesh'], 'print__motif', '0 0 100 100'),
+        c.shloka.length ? el('p', { class: 'print__shloka', lang: c.titleLang }, c.shloka.map((l) => el('span', { text: l }))) : null,
+        el('h2', { class: 'print__local', id: `card-${i}`, lang: c.titleLang, text: c.title }),
+        el('p', { class: 'print__lede', text: c.blessingsLabel }),
+        el('p', { class: 'print__elders' }, c.grandparents.map((l) => el('span', { text: l }))),
+        el('p', { class: 'print__hosts' }, c.hosts.map((l) => el('span', { text: l }))),
+        el('p', { class: 'print__lede', text: c.hostsLine }),
+        who(c.groom),
+        who(c.bride),
+        el('p', { class: 'print__date', text: c.muhuratDate }),
+        el('p', { class: 'print__time', text: `${c.muhuratLabel} ${c.muhuratTime}` }),
+        el('p', { class: 'print__venue', text: c.venue }),
+        el('p', { class: 'print__lede', text: c.address }),
+        c.welcome ? el('p', { class: 'print__lede', text: `${c.welcomeLabel} ${c.welcome}` }) : null,
+        c.compliments ? el('p', { class: 'print__lede', text: `${c.complimentsLabel} ${c.compliments}` }) : null,
+      ];
+    } else {
+      body = [
+        el('h2', { class: 'print__title', id: `card-${i}` },
+          c.localName ? el('span', { class: 'print__local', lang: c.localLang, text: c.localName }) : null,
+          el('span', { class: 'print__name', text: c.name })),
+        stack(c.vignette, 'print__vignette', '0 -14 240 262'),
+        c.blurb ? el('p', { class: 'print__blurb', text: c.blurb }) : null,
+        el('p', { class: 'print__date' }, el('span', { class: 'sr-only', text: `${L.when}: ` }), c.date),
+        el('p', { class: 'print__time', text: c.time }),
+        el('p', { class: 'print__venue' }, el('span', { class: 'sr-only', text: `${L.where}: ` }), c.venue),
+        c.dress ? el('p', { class: 'print__dress' }, el('strong', { text: `${c.dressLabel} ` }), c.dress) : null,
+        c.mapUrl ? el('a', { class: 'chip', href: c.mapUrl, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `${L.viewMap}: ${c.name}` }, iconPin(), el('span', { text: L.viewMap })) : null,
+      ];
     }
-    return el('article', { class: 'panel card-paper ceremony', style: paletteStyle(ev) },
-      el('div', { class: 'card-body' },
-        arch,
-        ev.blurb ? el('p', { class: 'blurb', text: ev.blurb }) : null,
-        pheras,
-        dividerSvg(),
-        el('div', { class: 'when' },
-          el('p', { class: 'date' }, sr(L.when), formatDateLong(ev.date, loc)),
-          el('p', { class: 'smallcaps', text: formatTimeRange(ev.time, ev.endTime, loc) }),
-        ),
-        el('p', { class: 'smallcaps' }, sr(L.where), ev.venue),
-        ev.dressCode ? el('p', { class: 'dress' }, el('span', { class: 'smallcaps', text: L.dressCode }), ' ', ev.dressCode) : null,
-        ev.mapUrl ? el('a', { class: 'btn btn--ghost', href: safeUrl(ev.mapUrl), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `${L.viewMap}: ${ev.name}` }, iconSvg('i-pin'), el('span', { text: L.viewMap })) : null,
-      ),
-    );
-  }
-
-  const eventsMount = $('#events');
-  const ceremonyIds = CEREMONIES.filter((id) => eventById.has(id));
-  config.events.forEach((e) => { if (!CEREMONIES.includes(e.id) && e.id !== 'reception') console.warn('[invitation] unknown event id', e.id); });
-  ceremonyIds.forEach((id) => {
-    const ev = eventById.get(id);
-    const [len, hold] = LENGTHS[id] || [1.5, 0];
-    eventsMount.append(el('section', {
-      class: 'chapter chapter--event', id, 'data-chapter': id, 'data-hold': String(hold), style: `--len:${len}`, 'aria-labelledby': `${id}-title`,
-    }, el('div', { class: 'stage' }, ceremonyCard(ev, id))));
-  });
-  const intro = $('#intro');
-  intro.dataset.hold = String(LENGTHS.intro[1]);
-  intro.style.setProperty('--len', String(LENGTHS.intro[0]));
-
-  // ------------------------------------------------------------ finale: reception card, schedule, venue
-  const rec = eventById.get('reception');
-  const recMount = $('#receptionCard');
-  if (rec) {
-    const card = ceremonyCard(rec, 'rcpt');
-    card.classList.remove('panel');
-    recMount.replaceWith(card);
-  } else recMount.remove();
-  $('#finaleTitle').textContent = S.finale.title || '';
-
-  const schedule = [...config.events].sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));
-  $('#scheduleTitle').textContent = S.finale.scheduleTitle || '';
-  const list = $('#scheduleList');
-  schedule.forEach((ev) => {
-    list.append(el('li', { class: 'sch' },
-      el('div', { class: 'sch__when' }, el('span', { class: 'sch__date', text: formatDateShort(ev.date, loc) }), el('span', { class: 'sch__time', text: formatTimeRange(ev.time, ev.endTime, loc) })),
-      el('div', { class: 'sch__what' },
-        el('p', { class: 'sch__name' }, el('span', { text: ev.name }), ev.localName ? el('span', { class: 'sch__local', lang: ev.localLang || 'hi', text: ev.localName }) : null),
-        el('p', { class: 'sch__venue smallcaps', text: ev.venue }),
-      ),
-    ));
-  });
-  $('#cdTitle').textContent = S.finale.countdownTitle || '';
-  $('#venueName').textContent = config.venue.name;
-  $('#venueAddress').textContent = config.venue.address;
-  $('#venueMap').setAttribute('href', safeUrl(config.venue.mapUrl));
-  $('#countdown').setAttribute('aria-label', L.countdownLabel);
-
-  // chapters in scroll order: the intro, each ceremony, then the finale
-  const chapters = [intro, ...$$('.chapter--event', eventsMount), $('#reception')];
-  const chapterIds = ['intro', ...ceremonyIds, 'reception'];
-
-  // ornate corner flourishes on every printed card
-  $$('.card-paper').forEach((card) => {
-    ['tl', 'tr', 'bl', 'br'].forEach((pos) => { const c = svgUse('corner', `corner corner--${pos}`); c.setAttribute('viewBox', '0 0 48 48'); card.append(c); });
+    printed.append(el('article', { class: `print print--${c.kind}`, style: style(c.palette), 'aria-labelledby': `card-${i}` }, ...body));
   });
 
-  // ------------------------------------------------------------ toast
+  // ---- dock: map link, countdown, calendar
+  const dock = $('#dock');
+  const mapLink = $('#mapLink');
+  const finalMap = cards[n - 1]?.mapUrl || '';
+  const venueMap = (/^https?:\/\//i.test(config.venue.mapUrl || '') ? config.venue.mapUrl : '') || finalMap;
   const toast = $('#toast');
   let toastTimer = 0;
-  function showToast(msg) {
+  const showToast = (msg) => {
     toast.textContent = msg;
     toast.classList.add('is-on');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toast.classList.remove('is-on'), 2600);
-  }
+  };
 
-  // ------------------------------------------------------------ guest greeting (?guest=Name)
-  try {
-    const raw = new URLSearchParams(location.search).get('guest');
-    if (raw) {
-      // strip control chars, collapse whitespace, cap length; rendered via textContent only
-      const name = raw.replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
-      if (name) {
-        const g = $('#guestGreeting');
-        g.textContent = fill(L.guestGreeting, { name });
-        g.hidden = false;
-      }
-    }
-  } catch { /* ignore malformed URLs */ }
-
-  // ------------------------------------------------------------ countdown
   const target = new Date(config.wedding.date).getTime();
   const cd = { d: $('#cdDays'), h: $('#cdHours'), m: $('#cdMinutes'), s: $('#cdSeconds'), note: $('#cdNote') };
   const pad = (v) => String(v).padStart(2, '0');
@@ -270,13 +152,10 @@ export function initUI(config) {
   tick();
   setInterval(tick, 1000);
 
-  // ------------------------------------------------------------ calendar (.ics)
+  // ---- calendar file (.ics) with every ceremony
   const icsEscape = (s) => String(s ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
   const icsFold = (line) => {
-    // RFC 5545: lines max 75 octets, continuation lines begin with a space
-    const out = [];
-    let cur = '';
-    let bytes = 0;
+    const out = []; let cur = ''; let bytes = 0;
     for (const ch of line) {
       const b = new TextEncoder().encode(ch).length;
       if (bytes + b > (out.length ? 74 : 75)) { out.push(cur); cur = ''; bytes = 0; }
@@ -288,57 +167,43 @@ export function initUI(config) {
   const icsStamp = (d) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   function buildICS() {
     const offset = config.wedding.utcOffset || 'Z';
-    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Wedding Invitation//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
-      `X-WR-CALNAME:${icsEscape(coupleNames)}`];
+    const p2 = (v) => String(v).padStart(2, '0');
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Wedding Invitation//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', `X-WR-CALNAME:${icsEscape(coupleNames)}`];
     config.events.forEach((ev, i) => {
       const ymd = parseYMD(ev.date); const hm = parseHM(ev.time);
       if (!ymd || !hm) return;
-      const p2 = (v) => String(v).padStart(2, '0');
       const start = new Date(`${ev.date.slice(0, 10)}T${p2(hm.h)}:${p2(hm.min)}:00${offset}`);
       if (Number.isNaN(start.getTime())) return;
       let end;
       const ehm = parseHM(ev.endTime);
       if (ehm) {
         end = new Date(`${ev.date.slice(0, 10)}T${p2(ehm.h)}:${p2(ehm.min)}:00${offset}`);
-        if (end <= start) end = new Date(end.getTime() + 86400000); // finishes after midnight
+        if (end <= start) end = new Date(end.getTime() + 86400000);
       }
       if (!end || Number.isNaN(end.getTime())) end = new Date(start.getTime() + 3 * 3600000);
       const desc = [ev.blurb, ev.dressCode ? `${L.dressCode}: ${ev.dressCode}` : '', ev.mapUrl ? `${L.viewMap}: ${ev.mapUrl}` : ''].filter(Boolean).join('\n');
-      lines.push(
-        'BEGIN:VEVENT',
-        `UID:event-${i}-${icsStamp(start)}@wedding-invitation`,
-        `DTSTAMP:${icsStamp(new Date())}`,
-        `DTSTART:${icsStamp(start)}`,
-        `DTEND:${icsStamp(end)}`,
-        `SUMMARY:${icsEscape(`${ev.name}, ${coupleNames}`)}`,
-        `LOCATION:${icsEscape([ev.venue, ev.address].filter(Boolean).join(', '))}`,
-        `DESCRIPTION:${icsEscape(desc)}`,
+      lines.push('BEGIN:VEVENT', `UID:event-${i}-${icsStamp(start)}@wedding-invitation`, `DTSTAMP:${icsStamp(new Date())}`,
+        `DTSTART:${icsStamp(start)}`, `DTEND:${icsStamp(end)}`, `SUMMARY:${icsEscape(`${ev.name}, ${coupleNames}`)}`,
+        `LOCATION:${icsEscape([ev.venue, ev.address].filter(Boolean).join(', '))}`, `DESCRIPTION:${icsEscape(desc)}`,
         ev.mapUrl ? `URL:${ev.mapUrl}` : null,
-        'BEGIN:VALARM', 'TRIGGER:-P1D', 'ACTION:DISPLAY', `DESCRIPTION:${icsEscape(ev.name)}`, 'END:VALARM',
-        'END:VEVENT',
-      );
+        'BEGIN:VALARM', 'TRIGGER:-P1D', 'ACTION:DISPLAY', `DESCRIPTION:${icsEscape(ev.name)}`, 'END:VALARM', 'END:VEVENT');
     });
     lines.push('END:VCALENDAR');
     return `${lines.filter(Boolean).map(icsFold).join('\r\n')}\r\n`;
   }
   $('#calBtn').addEventListener('click', () => {
-    const blob = new Blob([buildICS()], { type: 'text/calendar;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(new Blob([buildICS()], { type: 'text/calendar;charset=utf-8' }));
     const a = el('a', { href: url, download: 'wedding-invitation.ics' });
-    document.body.append(a);
-    a.click();
-    a.remove();
+    document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
     showToast(L.calendarSaved);
   });
 
-  // ------------------------------------------------------------ music (starts only on user tap)
+  // ---- music: starts only on a tap
   const musicBtn = $('#musicBtn');
-  if (config.music && config.music.url) {
+  if (config.music?.url) {
     const audio = new Audio();
-    audio.src = config.music.url;
-    audio.loop = true;
-    audio.preload = 'none';
+    audio.src = config.music.url; audio.loop = true; audio.preload = 'none';
     audio.volume = Math.min(1, Math.max(0, config.music.volume ?? 0.5));
     const sync = () => {
       const on = !audio.paused;
@@ -348,90 +213,66 @@ export function initUI(config) {
     audio.addEventListener('play', sync);
     audio.addEventListener('pause', sync);
     musicBtn.addEventListener('click', async () => {
-      if (audio.paused) {
-        try { await audio.play(); } catch { showToast(L.musicError); }
-      } else audio.pause();
+      if (audio.paused) { try { await audio.play(); } catch { showToast(L.musicError); } } else audio.pause();
     });
     musicBtn.hidden = false;
   }
 
-  // ------------------------------------------------------------ which card is showing
-  const storyChapters = chapters.filter((c) => !c.classList.contains('chapter--finale'));
-  chapters.forEach((c) => { if (c.classList.contains('chapter--finale')) c.classList.add('is-active'); });
-  function setupReveal() {
-    const gs = window.gsap, ST = window.ScrollTrigger;
-    if (gs && ST) {
-      gs.registerPlugin(ST);
-      ST.config({ ignoreMobileResize: true }); // do not refresh when mobile URL bars show/hide
-      storyChapters.forEach((c) => {
-        const isIntro = c === intro;
-        ST.create({
-          trigger: c,
-          start: isIntro ? 'top top' : 'top 40%',
-          end: isIntro ? () => `+=${Math.round(window.innerHeight * 0.9)}` : 'bottom 60%',
-          onToggle: (self) => c.classList.toggle('is-active', self.isActive),
-        });
-      });
-    } else if ('IntersectionObserver' in window) {
-      const io = new IntersectionObserver((entries) => entries.forEach((en) => en.target.classList.toggle('is-active', en.isIntersecting)),
-        { rootMargin: '-45% 0px -45% 0px' });
-      storyChapters.forEach((c) => io.observe(c));
-    } else storyChapters.forEach((c) => c.classList.add('is-active'));
-  }
-  // the first card is visible before any script finishes loading
-  intro.classList.add('is-active');
-  window.addEventListener('load', setupReveal);
-  if (document.readyState === 'complete') setupReveal();
-
-  // ------------------------------------------------------------ thin scroll progress bar
-  const bar = $('#progressBar');
-  let barQueued = false;
-  const updateBar = () => {
-    barQueued = false;
-    const max = document.documentElement.scrollHeight - window.innerHeight;
-    bar.style.transform = `scaleX(${max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0})`;
-  };
-  addEventListener('scroll', () => { if (!barQueued) { barQueued = true; requestAnimationFrame(updateBar); } }, { passive: true });
-
-  // ------------------------------------------------------------ public API
+  // ---- loader
   const loaderBar = $('#loaderBar');
-  const loaderText = $('#loaderText');
   let finished = false;
-  let lastPhera = -1;
+  let hudIndex = -2, hudMode = '';
+  const probe = el('div', { style: 'position:fixed;left:0;bottom:0;height:env(safe-area-inset-bottom,0px);width:0;visibility:hidden' });
+  document.body.append(probe);
+  const DOCK_H = { none: 0, map: 76, final: 164 };
 
   return {
-    chapters,
-    chapterIds,
     reduced,
-    setLayout(layout) { root.dataset.layout = layout; },
-    setProgress(p, label) {
-      loaderBar.style.transform = `scaleX(${Math.min(1, Math.max(0, p))})`;
-      if (label) loaderText.textContent = label;
+    /** Pixels the camera should leave free at the bottom of the screen. */
+    reserve(mode) { return (mode === 'none' ? 64 : DOCK_H[mode]) + probe.offsetHeight; },
+    setProgress(p) { loaderBar.style.transform = `scaleX(${Math.min(1, Math.max(0, p))})`; },
+    setTheme(preset) { root.style.setProperty('--hud', preset.hud); root.style.setProperty('--surface', preset.surface); },
+    onTilt(handler) {
+      const btn = $('#tiltBtn');
+      btn.hidden = false;
+      btn.addEventListener('click', async () => {
+        const on = await handler();
+        btn.setAttribute('aria-pressed', String(on));
+        if (!on) btn.hidden = true;
+      });
     },
-    /** Rounds of the fire completed so far (0 to 7), shown in the shaadi card. */
-    setPhera(count) {
-      if (!pheraText || count === lastPhera) return;
-      lastPhera = count;
-      pheraDots.forEach((d, i) => d.classList.toggle('is-done', i < count));
-      pheraText.textContent = `${L.pheras}: ${fill(L.pheraProgress, { i: count, n: 7 })}`;
+    /** Called every frame with the timeline state; only touches the DOM when something changed. */
+    update(st) {
+      const active = st.active;
+      const idx = active >= 0 ? active : (st.E > 0 ? n - 1 : -1);
+      if (idx !== hudIndex) {
+        hudIndex = idx;
+        const c = cards[idx];
+        $('#hudCount').textContent = idx >= 0 ? fill(L.chapterOf, { i: idx + 1, n }) : '';
+        $('#hudName').textContent = idx >= 0 ? c.label : '';
+        root.classList.toggle('has-chapter', idx >= 0);
+        const href = idx === n - 1 ? venueMap || c.mapUrl : (c?.mapUrl || '');
+        if (href) { mapLink.setAttribute('href', href); mapLink.hidden = false; } else mapLink.hidden = true;
+      }
+      const mode = active === n - 1 || st.E > 0 ? 'final' : (active >= 1 ? 'map' : 'none');
+      if (mode !== hudMode) { hudMode = mode; dock.dataset.mode = mode; }
+      root.classList.toggle('is-closed', st.T < 0.06);
+      return mode;
     },
-    /** WebGL missing / failed: flat backdrop + fully readable HTML. */
     enableFallback() {
       root.classList.add('no-webgl');
-      chapters.forEach((c) => c.classList.add('is-active'));
-      const w = window.innerWidth, h = window.innerHeight;
-      root.dataset.layout = w / h >= 0.85 ? 'side' : 'sheet';
+      printed.append(dock);
+      dock.dataset.mode = 'final';
+      mapLink.setAttribute('href', venueMap); mapLink.hidden = !venueMap;
     },
     finishLoading() {
       if (finished) return;
       finished = true;
-      const wait = reduced ? 0 : Math.max(0, 1100 - (performance.now() - startedAt)); // let the monogram show
+      const wait = reduced ? 0 : Math.max(0, 1000 - (performance.now() - startedAt));
       setTimeout(() => {
         loaderBar.style.transform = 'scaleX(1)';
         root.classList.remove('is-loading');
         root.classList.add('is-ready');
-        if (window.ScrollTrigger) window.ScrollTrigger.refresh();
-        updateBar();
       }, wait);
     },
   };
