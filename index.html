@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en" data-layout="sheet" class="is-loading">
+<head>
+  <meta charset="utf-8">
+  <!-- viewport-fit=cover lets us paint under notches; CSS adds env(safe-area-inset-*) padding -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Aarav &amp; Meera — Wedding Invitation</title>
+  <meta name="description" content="Aarav &amp; Meera are getting married. Join us on 14 February 2027 for an unforgettable celebration of love.">
+  <meta name="theme-color" content="#0d1233">
+  <meta name="color-scheme" content="dark">
+
+  <!-- Open Graph / Twitter (crawlers do not run JS, so edit these by hand — see README) -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Aarav &amp; Meera — Wedding Invitation">
+  <meta property="og:description" content="Aarav &amp; Meera are getting married. Join us on 14 February 2027 for an unforgettable celebration of love.">
+  <meta property="og:url" content="https://example.com/">
+  <meta property="og:site_name" content="Aarav &amp; Meera">
+  <!-- <meta property="og:image" content="https://example.com/preview.jpg"> -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Aarav &amp; Meera — Wedding Invitation">
+  <meta name="twitter:description" content="Aarav &amp; Meera are getting married. Join us on 14 February 2027 for an unforgettable celebration of love.">
+  <!-- <meta name="twitter:image" content="https://example.com/preview.jpg"> -->
+
+  <!-- Inline SVG favicon (no image asset needed) -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='31' fill='%230d1233'/%3E%3Ccircle cx='32' cy='38' r='13' fill='none' stroke='%23f2c879' stroke-width='4'/%3E%3Cpath d='M32 13l7 9-7 7-7-7z' fill='%23fff5e1'/%3E%3C/svg%3E">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://unpkg.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Great+Vibes&family=Jost:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+
+  <!-- No build step: three.js + addons come straight from unpkg via an import map. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main" data-ui="skipLink">Skip to the invitation</a>
+
+  <!-- Loading screen -->
+  <div id="loader" class="loader" role="status" aria-live="polite">
+    <div class="loader__inner">
+      <div class="loader__mark" id="loaderMark" aria-hidden="true">A &amp; M</div>
+      <div class="loader__bar" aria-hidden="true"><i id="loaderBar"></i></div>
+      <p class="loader__text" id="loaderText" data-ui="loading">Preparing your invitation…</p>
+    </div>
+  </div>
+
+  <!-- Gradient backdrop: always present; it is the whole background when WebGL is unavailable -->
+  <div class="fallback-bg" aria-hidden="true"></div>
+  <canvas id="scene" aria-hidden="true"></canvas>
+
+  <header class="topbar">
+    <a class="brand" href="#intro" id="brandLink" aria-label="Back to the top"><span id="brandMark">A &amp; M</span></a>
+    <button id="musicBtn" class="icon-btn" type="button" hidden aria-pressed="false" aria-label="Play music">
+      <svg class="icon icon--play" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="currentColor" d="M9 18V6l10-2v12.2A3.5 3.5 0 1 1 17 13V7.2l-6 1.2V18a3 3 0 1 1-2-2.8z"/></svg>
+      <svg class="icon icon--pause" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="currentColor" d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+    </button>
+  </header>
+  <div class="progress" aria-hidden="true"><i id="progressBar"></i></div>
+
+  <main id="main">
+    <!-- 1. Intro (names are rendered in 3D; the h1 stays for screen readers / fallback) -->
+    <section class="chapter chapter--intro" id="intro" data-chapter="intro" aria-labelledby="introTitle">
+      <div class="stage">
+        <div class="intro-panel panel">
+          <p class="eyebrow" data-field="eyebrow"></p>
+          <h1 id="introTitle" class="names-h1"><span id="nameFirst">Aarav</span> <span class="amp" aria-hidden="true">&amp;</span><span class="sr-only">and</span> <span id="nameSecond">Meera</span></h1>
+          <p class="guest-greeting" id="guestGreeting" hidden></p>
+          <p class="panel__text" data-field="text"></p>
+          <p class="intro-date" id="introDate"></p>
+          <a class="scroll-hint" href="#meet"><span data-ui="scrollHint">Scroll to begin</span><span class="scroll-hint__chev" aria-hidden="true"></span></a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. How we met -->
+    <section class="chapter chapter--story" id="meet" data-chapter="meet" aria-labelledby="meetTitle">
+      <div class="stage">
+        <article class="panel">
+          <p class="eyebrow" data-field="eyebrow"></p>
+          <h2 class="panel__title" id="meetTitle" data-field="title"></h2>
+          <p class="panel__text" data-field="text"></p>
+        </article>
+      </div>
+    </section>
+
+    <!-- 3. The proposal -->
+    <section class="chapter chapter--story" id="proposal" data-chapter="proposal" aria-labelledby="proposalTitle">
+      <div class="stage">
+        <article class="panel">
+          <p class="eyebrow" data-field="eyebrow"></p>
+          <h2 class="panel__title" id="proposalTitle" data-field="title"></h2>
+          <p class="panel__text" data-field="text"></p>
+        </article>
+      </div>
+    </section>
+
+    <!-- 4. The venue -->
+    <section class="chapter chapter--story" id="venue" data-chapter="venue" aria-labelledby="venueTitle">
+      <div class="stage">
+        <article class="panel">
+          <p class="eyebrow" data-field="eyebrow"></p>
+          <h2 class="panel__title" id="venueTitle" data-field="title"></h2>
+          <p class="panel__text" data-field="text"></p>
+        </article>
+      </div>
+    </section>
+
+    <!-- 5. Events: one <section class="chapter"> per event is generated from config.events -->
+    <div id="events" role="group" aria-labelledby="eventsHeading">
+      <h2 id="eventsHeading" class="sr-only"></h2>
+    </div>
+
+    <!-- 6. Finale -->
+    <section class="chapter chapter--finale" id="finale" data-chapter="finale" aria-labelledby="finaleTitle">
+      <div class="finale">
+        <div class="finale__hero">
+          <p class="eyebrow" data-field="eyebrow"></p>
+          <h2 class="finale__date" id="finaleTitle">
+            <span class="finale__day" id="finDay"></span>
+            <span class="finale__month" id="finMonth"></span>
+            <span class="finale__year" id="finYear"></span>
+          </h2>
+          <p class="finale__weekday" id="finWeekday"></p>
+          <p class="finale__text" data-field="text"></p>
+
+          <div class="countdown" id="countdown" role="timer" aria-live="off">
+            <div class="cd"><span class="cd__num" id="cdDays">--</span><span class="cd__lbl" data-ui="days">Days</span></div>
+            <div class="cd"><span class="cd__num" id="cdHours">--</span><span class="cd__lbl" data-ui="hours">Hours</span></div>
+            <div class="cd"><span class="cd__num" id="cdMinutes">--</span><span class="cd__lbl" data-ui="minutes">Minutes</span></div>
+            <div class="cd"><span class="cd__num" id="cdSeconds">--</span><span class="cd__lbl" data-ui="seconds">Seconds</span></div>
+          </div>
+          <p class="countdown__note" id="cdNote" aria-live="polite"></p>
+        </div>
+
+        <div class="card" aria-labelledby="venueCardTitle">
+          <h3 class="card__title" id="venueCardTitle" data-ui="venueTitle">The venue</h3>
+          <p class="card__strong" id="venueName"></p>
+          <p class="card__muted" id="venueAddress"></p>
+          <div class="btn-row">
+            <a class="btn btn--primary" id="venueMap" href="#" target="_blank" rel="noopener noreferrer"><span data-ui="viewMap">View map</span></a>
+            <button class="btn" id="calBtn" type="button"><span data-ui="addToCalendar">Add to calendar</span></button>
+            <button class="btn" id="shareBtn" type="button"><span data-ui="share">Share invitation</span></button>
+          </div>
+        </div>
+
+        <form class="card rsvp" id="rsvpForm" novalidate aria-labelledby="rsvpTitle">
+          <h3 class="card__title" id="rsvpTitle" data-ui="rsvp.title">Kindly reply</h3>
+          <p class="card__muted" data-ui="rsvp.intro"></p>
+
+          <div class="field">
+            <label for="rsvpName" data-ui="rsvp.name">Your name</label>
+            <input id="rsvpName" name="name" type="text" autocomplete="name" maxlength="80" required>
+            <p class="field__error" id="rsvpNameError" role="alert" hidden></p>
+          </div>
+
+          <fieldset class="field field--seg">
+            <legend data-ui="rsvp.attending">Will you attend?</legend>
+            <div class="seg">
+              <label><input type="radio" name="attending" value="yes" checked><span data-ui="rsvp.yes">Joyfully accept</span></label>
+              <label><input type="radio" name="attending" value="no"><span data-ui="rsvp.no">Regretfully decline</span></label>
+            </div>
+          </fieldset>
+
+          <div class="field" id="guestsField">
+            <label for="rsvpGuests" data-ui="rsvp.guests">Number of guests</label>
+            <input id="rsvpGuests" name="guests" type="number" inputmode="numeric" min="1" max="10" value="1">
+          </div>
+
+          <div class="field">
+            <label for="rsvpMessage" data-ui="rsvp.message">A message for the couple (optional)</label>
+            <textarea id="rsvpMessage" name="message" rows="3" maxlength="400"></textarea>
+          </div>
+
+          <button class="btn btn--primary btn--block" type="submit"><span data-ui="rsvp.submit">Send RSVP via WhatsApp</span></button>
+          <p class="card__hint" data-ui="rsvp.hint"></p>
+        </form>
+
+        <footer class="finale__footer">
+          <p class="hashtag" id="hashtag"></p>
+          <p class="footnote" data-ui="footer"></p>
+        </footer>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <noscript><p class="noscript">This invitation needs JavaScript to display. Please enable it and reload.</p></noscript>
+
+  <!-- GSAP + ScrollTrigger drive the panel reveals (the page still works without them) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js" defer></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
