@@ -1,76 +1,85 @@
 /**
- * The camera's journey.
+ * The camera's journey through the haveli.
  *
- * One continuous world, laid out along -Z. A CatmullRomCurve3 passes through a
- * camera position for every "station" (one per chapter) plus a few free
- * waypoints (e.g. gliding through the mandap). A second curve holds the
- * matching look-at targets. Scroll position is mapped to a fractional station
- * index `s` (with a dwell at each station so the scene rests while its text is
- * readable), and `evaluate()` turns `s` into a camera pose.
+ * One continuous world laid out along -Z: the carved doors at z = 0, then the
+ * courtyard with one set per ceremony. A CatmullRomCurve3 passes through a
+ * camera position for every chapter ("station") plus a few free waypoints that
+ * sidestep the props. A second curve holds the matching look-at targets.
  *
- * Aspect awareness: each station declares how big its subject is (`fit`, in
- * world units). `evaluate()` pushes the camera back along its view ray until
- * that subject fits inside the part of the screen NOT covered by the text
- * panel — in portrait (bottom sheet) and landscape (side panel) alike.
+ * Scroll is mapped to a fractional station index `s`; each station has a hold
+ * (the scroll range where the camera rests) and the camera travels in between.
+ *
+ * Aspect awareness: each station declares how big its subject is (`fit`, world
+ * units). `evaluate()` pushes the camera back along its view ray until that
+ * subject fits inside the part of the screen NOT covered by the text panel, in
+ * portrait (bottom sheet) and landscape (side panel) alike.
+ *
+ * A station may also declare a `lift` pose (used by the pheras: the camera rises
+ * to look straight down at the circle as the rounds are walked).
  */
 import * as THREE from 'three';
 import { clamp, lerp } from './scenes/common.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
-export function createCameraPath(eventCount) {
-  const points = [];   // { pos, look }
-  const stations = []; // { name, fit:{w,h}, panel:0..1, pointIndex }
+/** Canonical order of the journey. Config events are matched to these ids. */
+export const CHAPTER_ORDER = ['haldi', 'mehendi', 'sangeet', 'shaadi'];
 
-  const station = (name, pos, look, fit, panel = 1) => {
-    stations.push({ name, fit, panel, pointIndex: points.length });
+/** Where each ceremony's set stands (world z). */
+export const SET_Z = { haldi: -26, mehendi: -57, sangeet: -89, shaadi: -122, reception: -154 };
+
+/**
+ * @param {string[]} ids chapter ids in scroll order, e.g. ['intro','haldi','mehendi','sangeet','shaadi','reception']
+ */
+export function createCameraPath(ids) {
+  const points = [];   // { pos, look }
+  const stations = []; // { id, fit, lift, pointIndex }
+
+  const station = (id, pos, look, fit, lift = null) => {
+    stations.push({ id, fit, lift, pointIndex: points.length, pos: V(...pos), look: V(...look) });
     points.push({ pos: V(...pos), look: V(...look) });
   };
   const waypoint = (pos, look) => points.push({ pos: V(...pos), look: V(...look) });
 
-  // --- Stations -----------------------------------------------------------
-  // 0 Intro: names float above the horizon.
-  station('intro', [0, 2.6, 6], [0, 5.2, -14], { w: 11, h: 11 }, 0);
-  // 1 How we met: two lanterns drift together.
-  station('meet', [0.8, 3.4, -33], [0, 4.2, -52], { w: 15, h: 9 });
-  // sidestep the lanterns instead of flying through them
-  waypoint([8, 4.6, -60], [0, 7, -84]);
-  // 2 The proposal: ring over the moonlit hill.
-  station('proposal', [0, 8.6, -82], [0, 10, -100], { w: 12, h: 10 });
-  // swing around the ring on the way to the venue
-  waypoint([-9, 9.2, -106], [0, 6, -128]);
-  // 3 The venue: the mandap.
-  station('venue', [0, 4.4, -131], [0, 3.6, -150], { w: 13.5, h: 9 });
-  // glide through the mandap
-  waypoint([0, 4.0, -151], [0, 4.4, -172]);
+  let side = 1;
+  ids.forEach((id, i) => {
+    const z = SET_Z[id];
+    switch (id) {
+      case 'intro':
+        station('intro', [0, 3.4, 17], [0, 3.7, 0], { w: 11, h: 9.5 });
+        waypoint([0, 2.9, 3], [0, 3.0, -14]);          // glide through the open doors
+        break;
+      case 'haldi':
+        station('haldi', [0, 3.6, z + 12.5], [0, 1.7, z], { w: 14, h: 7.5 });
+        break;
+      case 'mehendi':
+        station('mehendi', [0, 7.4, z + 12.5], [0, 1.0, z], { w: 17, h: 10 });
+        break;
+      case 'sangeet':
+        station('sangeet', [-0.5, 3.9, z + 14.5], [0, 2.7, z], { w: 15, h: 8.5 });
+        break;
+      case 'shaadi':
+        station('shaadi', [0, 4.6, z + 14.5], [0, 2.8, z], { w: 13, h: 8.5 },
+          { pos: V(0, 12.5, z + 5.5), look: V(0, 0.4, z + 1.6), fit: { w: 8.6, h: 8.6 } });
+        break;
+      case 'reception':
+        station('reception', [0, 3.4, z + 17], [0, 7.2, z - 22], { w: 17, h: 11 });
+        break;
+      default: break;
+    }
+    // sidestep the set we just passed, so the camera never flies through a prop
+    if (i < ids.length - 1 && id !== 'intro') {
+      waypoint([side * 9, 4.4, z - 4], [side * 2, 2.4, z - 30]);
+      side = -side;
+    }
+  });
 
-  // 4.. Events: floating cards, one every 16 units, alternating slightly left/right.
-  const cards = [];
-  const ez0 = -200, edz = 16;
-  for (let i = 0; i < eventCount; i++) {
-    const cx = (i % 2 === 0 ? -1 : 1) * 1.6;
-    const card = { x: cx, y: 4.5, z: ez0 - i * edz };
-    cards.push(card);
-    station(`event${i}`, [cx * 0.45, 4.3, card.z + 11], [card.x, card.y, card.z], { w: 7.4, h: 8.6 });
-  }
-  const lastZ = eventCount ? cards[cards.length - 1].z : ez0 + 16;
+  const world = { setZ: SET_Z, doorZ: 0, endZ: SET_Z.reception - 30 };
 
-  // Finale: a heart of light and rising sky lanterns.
-  const finaleZ = lastZ - 40;
-  station('finale', [0, 5, finaleZ + 24], [0, 9, finaleZ], { w: 15, h: 13 });
-
-  const world = {
-    cards,
-    finale: { x: 0, y: 9.5, z: finaleZ },
-    venue: { x: 0, z: -150 },
-    endZ: finaleZ - 130,
-  };
-
-  // --- Curves ---------------------------------------------------------------
   const curve = new THREE.CatmullRomCurve3(points.map((p) => p.pos), false, 'centripetal');
   const lookCurve = new THREE.CatmullRomCurve3(points.map((p) => p.look), false, 'centripetal');
   const last = points.length - 1;
-  // CatmullRomCurve3.getPoint(t) is uniform in control-point index, so station k sits at t = pointIndex / last.
+  // getPoint(t) is uniform in control-point index, so station k sits at t = pointIndex / last.
   const stationU = stations.map((s) => s.pointIndex / last);
 
   const tmp = new THREE.Vector3();
@@ -78,9 +87,10 @@ export function createCameraPath(eventCount) {
   /**
    * @param {number} s fractional station index
    * @param {object} view {tanV, tanH, usableW, usableH}
-   * @param {{pos:THREE.Vector3, look:THREE.Vector3, panel:number}} out
+   * @param {{pos:THREE.Vector3, look:THREE.Vector3}} out
+   * @param {number[]} lifts per-station lift weight (0..1)
    */
-  function evaluate(s, view, out) {
+  function evaluate(s, view, out, lifts) {
     const n = stations.length;
     const sc = clamp(s, 0, n - 1);
     const k = Math.min(Math.floor(sc), n - 2);
@@ -89,11 +99,20 @@ export function createCameraPath(eventCount) {
     const u = lerp(stationU[k], stationU[k + 1], f);
     curve.getPoint(u, out.pos);
     lookCurve.getPoint(u, out.look);
-    out.panel = lerp(a.panel, b.panel, f);
+
+    let fw = lerp(a.fit.w, b.fit.w, f);
+    let fh = lerp(a.fit.h, b.fit.h, f);
+
+    // station k's lift fades out as the camera leaves it
+    const w = a.lift && lifts ? (lifts[k] || 0) * (1 - f) : 0;
+    if (w > 0) {
+      out.pos.addScaledVector(tmp.subVectors(a.lift.pos, a.pos), w);
+      out.look.addScaledVector(tmp.subVectors(a.lift.look, a.look), w);
+      fw += (a.lift.fit.w - a.fit.w) * w;
+      fh += (a.lift.fit.h - a.fit.h) * w;
+    }
 
     // Aspect-aware framing: back the camera off until the subject fits the usable screen area.
-    const fw = lerp(a.fit.w, b.fit.w, f);
-    const fh = lerp(a.fit.h, b.fit.h, f);
     tmp.subVectors(out.pos, out.look);
     const dist = tmp.length() || 1;
     tmp.divideScalar(dist);
@@ -105,23 +124,27 @@ export function createCameraPath(eventCount) {
     return out;
   }
 
-  return { stations, world, evaluate, count: stations.length };
+  return { stations, ids: stations.map((s) => s.id), world, evaluate, count: stations.length };
 }
 
 const smoother = (t) => t * t * t * (t * (t * 6 - 15) + 10);
 
 /**
  * Map a scroll offset to a fractional station index.
- * `anchors[i]` is the scrollY at which chapter i is centred. Between two
- * anchors the camera dwells at each end (first/last 20%) and travels in between.
+ * `holds[i] = {a, b}` is the scroll range where the camera rests at station i.
+ * Between two holds the camera dwells briefly at each end and travels in between.
  */
-export function stationFromScroll(y, anchors) {
-  const n = anchors.length;
-  if (n < 2 || y <= anchors[0]) return 0;
-  if (y >= anchors[n - 1]) return n - 1;
-  let k = 0;
-  while (k < n - 2 && y >= anchors[k + 1]) k++;
-  const span = anchors[k + 1] - anchors[k];
-  const f = span > 0 ? (y - anchors[k]) / span : 0;
-  return k + smoother(clamp((f - 0.2) / 0.6));
+export function stationFromScroll(y, holds) {
+  const n = holds.length;
+  if (n < 2 || y <= holds[0].b) return 0;
+  if (y >= holds[n - 1].a) return n - 1;
+  for (let k = 0; k < n - 1; k++) {
+    if (y < holds[k + 1].a) {
+      const span = holds[k + 1].a - holds[k].b;
+      const f = span > 0 ? (y - holds[k].b) / span : 0;
+      return k + smoother(clamp((f - 0.2) / 0.6));
+    }
+    if (y <= holds[k + 1].b) return k + 1;
+  }
+  return n - 1;
 }
